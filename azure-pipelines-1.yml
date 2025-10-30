@@ -1,9 +1,4 @@
-# ASP.NET Core (.NET Framework)
-# Build and test ASP.NET Core projects targeting the full .NET Framework.
-# Add steps that publish symbols, save build artifacts, and more:
-# https://docs.microsoft.com/azure/devops/pipelines/languages/dotnet-core
-
-trigger:  none
+trigger: none
 
 pool:
   vmImage: 'windows-latest'
@@ -14,11 +9,11 @@ variables:
   buildConfiguration: 'Release'
 
 stages:
-- stage:  Build
-  displayName:  'Build Stage'
+- stage: Build
+  displayName: 'Build Stage'
   jobs:
-  - job:  BuildJob
-    displayName:  'Build Job'
+  - job: BuildJob
+    displayName: 'Build Job'
     steps:
       - task: NuGetToolInstaller@1
 
@@ -29,35 +24,59 @@ stages:
       - task: VSBuild@1
         inputs:
           solution: '$(solution)'
-          msbuildArgs: '/p:DeployOnBuild=true /p:WebPublishMethod=Package /p:PackageAsSingleFile=true /p:SkipInvalidConfigurations=true /p:DesktopBuildPackageLocation="$(build.artifactStagingDirectory)\WebApp.zip" /p:DeployIisAppPath="Default Web Site"'
+          msbuildArgs: '/p:DeployOnBuild=true /p:WebPublishMethod=Package /p:PackageAsSingleFile=true /p:SkipInvalidConfigurations=true /p:DesktopBuildPackageLocation="$(Build.ArtifactStagingDirectory)\WebApp.zip" /p:DeployIisAppPath="Default Web Site"'
           platform: '$(buildPlatform)'
           configuration: '$(buildConfiguration)'
+
+      # Debug: show what's in the artifact staging directory so you can confirm the zip exists
+      - powershell: |
+          Write-Host "Listing $(Build.ArtifactStagingDirectory):"
+          if (Test-Path "$(Build.ArtifactStagingDirectory)") {
+            Get-ChildItem -Path "$(Build.ArtifactStagingDirectory)" -Recurse | ForEach-Object { Write-Host $_.FullName }
+          } else {
+            Write-Host "$(Build.ArtifactStagingDirectory) does not exist."
+          }
+        displayName: 'List staging dir (PowerShell)'
 
       - task: VSTest@2
         inputs:
           platform: '$(buildPlatform)'
           configuration: '$(buildConfiguration)'
+
       - task: PublishBuildArtifacts@1
         inputs:
           PathtoPublish: '$(Build.ArtifactStagingDirectory)'
           ArtifactName: 'drop'
           publishLocation: 'Container'
+
 - stage: Deploy
   displayName: 'Deploy Stage'
+  dependsOn: Build
   jobs:
-    - job: DeployJob
-      displayName: 'Deploy Job'
-      steps:
-         
-        - task: DownloadBuildArtifacts@1
-          inputs:
-            buildType: 'current'
-            downloadType: 'specific'
-            downloadPath: '$(System.ArtifactsDirectory)'
-        - task: AzureRmWebAppDeployment@5
-          inputs:
-            ConnectionType: 'AzureRM'
-            azureSubscription: 'AzureAppservice_Myapp'
-            appType: 'webApp'
-            WebAppName: 'Mywebappdigital'
-            packageForLinux: '$(System.ArtifactsDirectory)/**/*.zip'
+  - job: DeployJob
+    displayName: 'Deploy Job'
+    steps:
+      # Download the artifact published above (artifact name 'drop')
+      - task: DownloadBuildArtifacts@0
+        inputs:
+          buildType: 'current'
+          downloadType: 'single'
+          artifactName: 'drop'
+          downloadPath: '$(System.ArtifactsDirectory)'
+        displayName: 'Download build artifact (drop)'
+
+      - powershell: |
+          Write-Host "Listing $(System.ArtifactsDirectory):"
+          Get-ChildItem -Path "$(System.ArtifactsDirectory)" -Recurse | ForEach-Object { Write-Host $_.FullName }
+        displayName: 'List downloaded artifacts'
+
+      # Deploy: point package path to the zip under the downloaded artifact folder
+      - task: AzureRmWebAppDeployment@5
+        inputs:
+          ConnectionType: 'AzureRM'
+          azureSubscription: 'AzureAppservice_Myapp'
+          appType: 'webApp'
+          WebAppName: 'Mywebappdigital'
+          # match the zip published as WebApp.zip under artifact 'drop'
+          packageForLinux: '$(System.ArtifactsDirectory)/drop/WebApp.zip'
+        displayName: 'Azure App Service Deploy'
