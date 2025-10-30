@@ -49,7 +49,7 @@ stages:
     - job: DeployJob
       displayName: 'Deploy Job'
       steps:
-        - 
+         
         - task: DownloadBuildArtifacts@1
           inputs:
             buildType: 'current'
