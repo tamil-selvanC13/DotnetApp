@@ -53,11 +53,11 @@ stages:
           inputs:
             buildType: 'current'
             downloadType: 'specific'
-            downloadPath: '$(Build.ArtifactStagingDirectory)'
+            downloadPath: '$(System.ArtifactsDirectory)'
         - task: AzureRmWebAppDeployment@5
           inputs:
             ConnectionType: 'AzureRM'
             azureSubscription: 'AzureAppservice_Myapp'
             appType: 'webApp'
             WebAppName: 'Mywebappdigital'
-            packageForLinux: '$(Build.ArtifactStagingDirectory)/**/*.zip'
+            packageForLinux: '$(System.ArtifactsDirectory)/**/*.zip'
