@@ -21,6 +21,12 @@ stages:
         inputs:
           restoreSolution: '$(solution)'
 
+      - task: DotNetCoreCLI@2
+        inputs:
+          azureSubscription: 'AzureAppservice_Myapp'
+          command: 'build'
+
+
       - task: VSBuild@1
         inputs:
           solution: '$(solution)'
@@ -45,7 +51,7 @@ stages:
 
       - task: PublishBuildArtifacts@1
         inputs:
-          PathtoPublish: 'dotnet publish -c Release -o $(Build.ArtifactStagingDirectory)/publish)'
+          PathtoPublish: '$(Build.ArtifactStagingDirectory)'
           ArtifactName: 'drop'
           publishLocation: 'Container'
 
