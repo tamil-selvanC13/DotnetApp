@@ -1,66 +1,45 @@
-trigger:
-  branches:
-    include:
-    - main # Triggers the pipeline on pushes to the 'main' branch
+name: Build, Publish, and Deploy to Azure Web App
 
-pool:
-  vmImage: 'windows-latest' # Specifies the agent pool to use
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
-steps:
-      - task: UseDotNet@2
-        displayName: 'Install .NET SDK'
-        inputs:
-          version: '6.x' # Installs .NET 6 SDK
+env:
+  DOTNET_VERSION: '8.0.x' # Change as needed
 
-      - task: DotNetCoreCLI@2
-        displayName: 'Restore NuGet packages'
-        inputs:
-          command: 'restore'
-          projects: '**/*.csproj' # Restores packages for all .csproj files
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
 
-      - task: DotNetCoreCLI@2
-        displayName: 'Build project'
-        inputs:
-          command: 'build'
-          projects: '**/*.csproj'
-          arguments: '--configuration Release' # Builds the project in Release configuration
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
 
-      - task: DotNetCoreCLI@2
-        displayName: 'Publish project'
-        inputs:
-          command: 'publish'
-          publishWebProjects: true # Publishes web projects
-          arguments: '--configuration Release --output $(Build.ArtifactStagingDirectory)' # Publishes to the artifact staging directory
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - task: PublishBuildArtifacts@1
-        displayName: 'Publish Build Artifacts'
-        inputs:
-          pathToPublish: '$(Build.ArtifactStagingDirectory)' # Path to the published artifacts
-          artifactName: 'drop' # Name of the artifact
+    - name: Restore dependencies
+      run: dotnet restore
 
+    - name: Build
+      run: dotnet build --configuration Release --no-restore
 
+    - name: Publish
+      run: dotnet publish --configuration Release --output ./publish
 
-      # Download the artifact published above (artifact name 'drop')
-      - task: DownloadBuildArtifacts@0
-        inputs:
-          buildType: 'current'
-          downloadType: 'single'
-          artifactName: 'drop'
-          downloadPath: '$(System.ArtifactsDirectory)'
-        displayName: 'Download build artifact (drop)'
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: app-artifact
+        path: ./publish
 
-      - powershell: |
-          Write-Host "Listing $(System.ArtifactsDirectory):"
-          Get-ChildItem -Path "$(System.ArtifactsDirectory)" -Recurse | ForEach-Object { Write-Host $_.FullName }
-        displayName: 'List downloaded artifacts'
-
-      # Deploy: point package path to the zip under the downloaded artifact folder
-      - task: AzureRmWebAppDeployment@5
-        inputs:
-          ConnectionType: 'AzureRM'
-          azureSubscription: 'AzureAppservice_Myapp'
-          appType: 'webApp'
-          WebAppName: 'Mywebappdigital'
-          # match the zip published as WebApp.zip under artifact 'drop'
-          packageForLinux: '$(System.ArtifactsDirectory)/drop/WebApp.zip'
-        displayName: 'Azure App Service Deploy'
+    - name: Deploy to Azure Web App
+      uses: azure/webapps-deploy@v3
+      with:
+        app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
+        publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+        package: ./publish
