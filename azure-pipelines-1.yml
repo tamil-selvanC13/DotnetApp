@@ -1,45 +1,59 @@
-name: Build, Publish, and Deploy to Azure Web App
+trigger:
+- main
 
-on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
+pool:
+  vmImage: 'windows-latest'
 
-env:
-  DOTNET_VERSION: '8.0.x' # Change as needed
+variables:
+  buildConfiguration: 'Release'
+  dotnetVersion: '8.0.x' # Change to your .NET version
 
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
+steps:
+- task: UseDotNet@2
+  inputs:
+    packageType: 'sdk'
+    version: '$(dotnetVersion)'
 
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+- task: DotNetCoreCLI@2
+  displayName: 'Restore'
+  inputs:
+    command: 'restore'
+    projects: '**/*.csproj'
 
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: ${{ env.DOTNET_VERSION }}
+- task: DotNetCoreCLI@2
+  displayName: 'Build'
+  inputs:
+    command: 'build'
+    projects: '**/*.csproj'
+    arguments: '--configuration $(buildConfiguration)'
 
-    - name: Restore dependencies
-      run: dotnet restore
+- task: DotNetCoreCLI@2
+  displayName: 'Publish'
+  inputs:
+    command: 'publish'
+    publishWebProjects: true
+    arguments: '--configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory)'
+    zipAfterPublish: true
 
-    - name: Build
-      run: dotnet build --configuration Release --no-restore
+- task: PublishBuildArtifacts@1
+  displayName: 'Publish Artifact'
+  inputs:
+    PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+    ArtifactName: 'drop'
+    publishLocation: 'Container'
 
-    - name: Publish
-      run: dotnet publish --configuration Release --output ./publish
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: app-artifact
-        path: ./publish
-
-    - name: Deploy to Azure Web App
-      uses: azure/webapps-deploy@v3
-      with:
-        app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
-        publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-        package: ./publish
+- task: AzureWebApp@1
+  displayName: 'Deploy to Azure Web App'
+  inputs:
+    ConnectionType: 'AzureRM'
+          azureSubscription: 'AzureAppservice_Myapp'
+          appType: 'webApp'
+          WebAppName: 'Mywebappdigital'
+          # match the zip published as WebApp.zip under artifact 'drop'
+          #packageForLinux: '$(System.ArtifactsDirectory)/drop/WebApp.zip'
+        #displayName: 'Azure App Service Deploy'
+    #appName: 'Mywebappdigital' # Set your web app name here or as a pipeline variable
+    package: '$(Build.ArtifactStagingDirectory)/**/*.zip'
+    # If using a publish profile variable, uncomment the next two lines:
+    # deployToSlotOrASE: true
+    # publishProfile: '$(AZURE_WEBAPP_PUBLISH_PROFILE)'
