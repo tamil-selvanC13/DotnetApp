@@ -1,67 +1,45 @@
-trigger: none
+trigger:
+  branches:
+    include:
+    - main # Triggers the pipeline on pushes to the 'main' branch
 
 pool:
-  vmImage: 'windows-latest'
+  vmImage: 'windows-latest' # Specifies the agent pool to use
 
-variables:
-  solution: '**/*.sln'
-  buildPlatform: 'Any CPU'
-  buildConfiguration: 'Release'
-
-stages:
-- stage: Build
-  displayName: 'Build Stage'
-  jobs:
-  - job: BuildJob
-    displayName: 'Build Job'
-    steps:
-      - task: NuGetToolInstaller@1
-
-      - task: NuGetCommand@2
+steps:
+      - task: UseDotNet@2
+        displayName: 'Install .NET SDK'
         inputs:
-          restoreSolution: '$(solution)'
+          version: '6.x' # Installs .NET 6 SDK
 
       - task: DotNetCoreCLI@2
+        displayName: 'Restore NuGet packages'
         inputs:
-          azureSubscription: 'AzureAppservice_Myapp'
+          command: 'restore'
+          projects: '**/*.csproj' # Restores packages for all .csproj files
+
+      - task: DotNetCoreCLI@2
+        displayName: 'Build project'
+        inputs:
           command: 'build'
+          projects: '**/*.csproj'
+          arguments: '--configuration Release' # Builds the project in Release configuration
 
-
-      - task: VSBuild@1
+      - task: DotNetCoreCLI@2
+        displayName: 'Publish project'
         inputs:
-          solution: '$(solution)'
-          msbuildArgs: '/p:DeployOnBuild=true /p:WebPublishMethod=Package /p:PackageAsSingleFile=true /p:SkipInvalidConfigurations=true /p:DesktopBuildPackageLocation="$(Build.ArtifactStagingDirectory)\WebApp.zip" /p:DeployIisAppPath="Default Web Site"'
-          platform: '$(buildPlatform)'
-          configuration: '$(buildConfiguration)'
-
-      # Debug: show what's in the artifact staging directory so you can confirm the zip exists
-      - powershell: |
-          Write-Host "Listing $(Build.ArtifactStagingDirectory):"
-          if (Test-Path "$(Build.ArtifactStagingDirectory)") {
-            Get-ChildItem -Path "$(Build.ArtifactStagingDirectory)" -Recurse | ForEach-Object { Write-Host $_.FullName }
-          } else {
-            Write-Host "$(Build.ArtifactStagingDirectory) does not exist."
-          }
-        displayName: 'List staging dir (PowerShell)'
-
-      - task: VSTest@2
-        inputs:
-          platform: '$(buildPlatform)'
-          configuration: '$(buildConfiguration)'
+          command: 'publish'
+          publishWebProjects: true # Publishes web projects
+          arguments: '--configuration Release --output $(Build.ArtifactStagingDirectory)' # Publishes to the artifact staging directory
 
       - task: PublishBuildArtifacts@1
+        displayName: 'Publish Build Artifacts'
         inputs:
-          PathtoPublish: '$(Build.ArtifactStagingDirectory)'
-          ArtifactName: 'drop'
-          publishLocation: 'Container'
+          pathToPublish: '$(Build.ArtifactStagingDirectory)' # Path to the published artifacts
+          artifactName: 'drop' # Name of the artifact
 
-- stage: Deploy
-  displayName: 'Deploy Stage'
-  dependsOn: Build
-  jobs:
-  - job: DeployJob
-    displayName: 'Deploy Job'
-    steps:
+
+
       # Download the artifact published above (artifact name 'drop')
       - task: DownloadBuildArtifacts@0
         inputs:
